@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="htmx-config" content='{"responseHandling":[{"code":"204","swap":false},{"code":"[2345]..","swap":true}]}'>
+  <title>LyraGate Admin</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/htmx.min.js"></script>
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="brand">
+        <span class="live-dot {{if ne .Status "ok"}}err{{end}}" aria-hidden="true"></span>
+        <h1 style="margin:0;">LyraGate Gateway Admin</h1>
+        <span class="version-tag">{{.Version}}</span>
+        <span class="pill {{if eq .Status "ok"}}ok{{else}}active{{end}}">Status: {{.Status}}</span>
+        {{if .Locked}}<span class="pill warn">Terkunci</span>{{end}}
+      </div>
+      <form method="post" action="/logout" class="inline-form">
+        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+        <button type="submit" class="secondary">Keluar</button>
+      </form>
+    </header>
+
+    {{if .Locked}}
+    <div class="banner warn">Mode Terkunci (Hanya-Baca): {{.LockError}}. Semua aksi tulis dinonaktifkan.</div>
+    {{end}}
+
+    <div id="admin-panel">
+      {{template "panel" .}}
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h3>Tambah Akun Manual</h3>
+        <form hx-post="/admin/accounts/manual" hx-target="#admin-panel" hx-swap="innerHTML">
+          <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+          <div class="field">
+            <label for="manual-label" class="sr-only">Label (mis. canary)</label>
+            <input id="manual-label" name="label" placeholder="Label (mis. canary)" required class="w-full">
+          </div>
+          <div class="field">
+            <label for="manual-access-token" class="sr-only">Access Token</label>
+            <input id="manual-access-token" name="access_token" type="password" placeholder="Access Token" required class="w-full">
+          </div>
+          <div class="field">
+            <label for="manual-refresh-token" class="sr-only">Refresh Token</label>
+            <input id="manual-refresh-token" name="refresh_token" type="password" placeholder="Refresh Token" required class="w-full">
+          </div>
+          <button type="submit" {{if .Locked}}disabled{{end}}>Validasi &amp; Simpan</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <h3>Tambah Akun OAuth</h3>
+        <form hx-post="/admin/oauth/start" hx-target="#oauth-url-box" hx-swap="innerHTML">
+          <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+          <button type="submit" {{if .Locked}}disabled{{end}}>Buat URL Otorisasi</button>
+        </form>
+        <div id="oauth-url-box" class="muted" style="margin:0.55rem 0;"></div>
+        <form hx-post="/admin/oauth/callback" hx-target="#admin-panel" hx-swap="innerHTML">
+          <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+          <div class="field">
+            <label for="oauth-label" class="sr-only">Label opsional (default: email)</label>
+            <input id="oauth-label" name="label" placeholder="Label opsional (default: email)" class="w-full">
+          </div>
+          <div class="field">
+            <label for="oauth-callback" class="sr-only">Tempel URL callback penuh</label>
+            <input id="oauth-callback" name="callback" placeholder="Tempel URL callback penuh (http://localhost:.../oauth-callback?code=...&amp;state=...)" required class="w-full">
+          </div>
+          <button type="submit" {{if .Locked}}disabled{{end}}>Tukar &amp; Validasi</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

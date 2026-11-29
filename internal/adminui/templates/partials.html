@@ -1,0 +1,294 @@
+{{define "panel"}}
+<div id="panel-loading" class="htmx-indicator panel-shimmer" aria-hidden="true"></div>
+{{if .Banner}}
+<div class="banner {{if .BannerError}}err{{else}}ok{{end}}">{{.Banner}}</div>
+{{end}}
+
+<section class="summary-grid">
+  <div class="summary-card">
+    <span class="summary-label">Akun Sehat</span>
+    <span class="summary-value">{{.HealthyAccounts}} / {{.TotalAccounts}}</span>
+  </div>
+  <div class="summary-card">
+    <span class="summary-label">Model Tersedia</span>
+    <span class="summary-value">{{.ModelsCount}}</span>
+  </div>
+  <div class="summary-card">
+    <span class="summary-label">Seamless Switch</span>
+    <div>
+      <span class="pill {{if .SeamlessSwitch}}accent{{end}}">{{if .SeamlessSwitch}}ON{{else}}OFF{{end}}</span>
+    </div>
+  </div>
+  <div class="summary-card">
+    <span class="summary-label">Status Gateway</span>
+    <div>
+      <span class="pill {{if eq .Status "ok"}}ok{{else}}active{{end}}">{{.Status}}</span>
+    </div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="status-strip">
+    <span class="pill {{if .KillSwitch}}active{{end}}">Kill Switch: {{if .KillSwitch}}AKTIF{{if .KillReason}} ({{.KillReason}}){{end}}{{else}}Mati{{end}}</span>
+    <span class="pill {{if .GlobalPause}}active{{end}}">Global Pause: {{if .GlobalPause}}AKTIF{{if .PauseReason}} ({{.PauseReason}}){{end}}{{else}}Mati{{end}}</span>
+    <span class="pill {{if .BreakerTripped}}active{{end}}">Breaker: {{if .BreakerTripped}}AKTIF{{if .BreakerLayer}} ({{.BreakerLayer}}){{end}}{{else}}Normal{{end}}</span>
+  </div>
+
+  <div class="stops-actions">
+    {{if .GlobalPause}}
+    <form hx-post="/admin/stops/resume-pause" hx-target="#admin-panel" hx-swap="innerHTML" class="inline-form">
+      <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+      <button type="submit" {{if .Locked}}disabled{{end}}>Resume Global Pause</button>
+    </form>
+    {{end}}
+    {{if .BreakerTripped}}
+    <form hx-post="/admin/breaker/reset" hx-target="#admin-panel" hx-swap="innerHTML" class="inline-form">
+      <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+      <button type="submit" {{if .Locked}}disabled{{end}}>Reset Breaker</button>
+    </form>
+    {{end}}
+    <form hx-post="/admin/stops/test-force" hx-target="#admin-panel" hx-swap="innerHTML" class="inline-form">
+      <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+      <label for="test-force-kind" class="sr-only">Jenis state berhenti uji</label>
+      <select id="test-force-kind" name="kind">
+        <option value="global_pause">[UJI] Global Pause</option>
+        <option value="kill_switch">[UJI] Kill Switch</option>
+      </select>
+      <button type="submit" class="secondary" {{if .Locked}}disabled{{end}}>[UJI] Picu</button>
+    </form>
+  </div>
+
+  {{if .KillSwitch}}
+  <form hx-post="/admin/stops/open-kill" hx-target="#admin-panel" hx-swap="innerHTML" class="kill-box">
+    <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+    <label><input type="checkbox" name="confirm_family_checked" value="on" required> Akun tertaut keluarga sudah diperiksa &amp; dikeluarkan dari pool</label>
+    <div class="inline-form">
+      <label for="kill-confirmation-note" class="sr-only">Catatan konfirmasi Finn</label>
+      <input id="kill-confirmation-note" name="confirmation_note" placeholder="Catatan konfirmasi Finn" required style="flex:1; min-width:200px;">
+      <button type="submit" class="danger" {{if .Locked}}disabled{{end}}>Buka Kill Switch</button>
+    </div>
+  </form>
+  {{end}}
+</section>
+
+<h2>Daftar Akun &amp; Kuota</h2>
+{{if .Accounts}}
+<div class="accounts-grid">
+  {{range $acc := .Accounts}}
+  <article class="card account-card">
+    <div class="account-head">
+      <div>
+        <div class="account-title">{{.ID}}</div>
+        <div class="account-label">{{.Label}}</div>
+      </div>
+      <span class="badge {{.State}}">{{.State}}</span>
+    </div>
+
+    <div class="meta-grid">
+      <div class="meta-item">
+        <span class="meta-key">Project</span>
+        <span class="meta-val">{{if .ProjectID}}{{.ProjectID}}{{else}}-{{end}}</span>
+      </div>
+      <div class="meta-item">
+        <span class="meta-key">Tier</span>
+        <span class="meta-val">{{if .Tier}}{{.Tier}}{{else}}-{{end}}</span>
+      </div>
+      <div class="meta-item">
+        <span class="meta-key">Request Harian</span>
+        <span class="meta-val">{{.DailyRequests}}</span>
+      </div>
+      <div class="meta-item">
+        <span class="meta-key">Token</span>
+        <span class="meta-val muted">[ter-mask]</span>
+      </div>
+    </div>
+
+    {{if .ValidationURL}}
+    <div class="muted">Validasi: {{.ValidationURL}}</div>
+    {{end}}
+    {{if .DailyWarning}}
+    <div><span class="badge q-warning">Peringatan harian: {{.DailyRequests}}/300</span></div>
+    {{end}}
+
+    <div>
+      <div class="section-label">Peran Family</div>
+      {{if .Roles}}
+      <div class="role-list">
+        {{range .Roles}}
+        <span class="role-chip {{.Role}}">{{.Family}}: {{.Role}}</span>
+        {{end}}
+      </div>
+      {{else}}
+      <div class="muted">Belum ada peran</div>
+      {{end}}
+    </div>
+
+    <div>
+      <div class="section-label">Kuota per Family</div>
+      {{if .Quotas}}
+      <div class="quota-list">
+        {{range .Quotas}}
+        <div class="quota-item">
+          <div class="quota-head">
+            <strong>{{.Family}}</strong>
+            <div class="quota-flags">
+              {{if .Exhausted}}<span class="badge q-exhausted">exhausted</span>{{end}}
+              {{if .Unavailable}}<span class="badge q-unavailable">unavailable</span>{{end}}
+              {{if .Cooling}}<span class="badge q-cooling">cooldown</span>{{end}}
+              {{if .Warning}}<span class="badge q-warning">warning</span>{{end}}
+            </div>
+          </div>
+          <div class="quota-rings">
+            <div class="ring-widget">
+              <div class="ring-box">
+                <svg class="ring-svg" viewBox="0 0 52 52" aria-hidden="true">
+                  <circle class="ring-track" cx="26" cy="26" r="20"></circle>
+                  <circle class="ring-arc {{.FiveHourTone}}" cx="26" cy="26" r="20" stroke-dasharray="{{.RingCircumference}}" stroke-dashoffset="{{.FiveHourDashOffset}}" transform="rotate(-90 26 26)"></circle>
+                </svg>
+                <span class="ring-pct">{{.FiveHour}}</span>
+              </div>
+              <div class="ring-info">
+                <span class="ring-caption">5 jam</span>
+              </div>
+            </div>
+            <div class="ring-widget">
+              <div class="ring-box">
+                <svg class="ring-svg" viewBox="0 0 52 52" aria-hidden="true">
+                  <circle class="ring-track" cx="26" cy="26" r="20"></circle>
+                  <circle class="ring-arc {{.WeeklyTone}}" cx="26" cy="26" r="20" stroke-dasharray="{{.RingCircumference}}" stroke-dashoffset="{{.WeeklyDashOffset}}" transform="rotate(-90 26 26)"></circle>
+                </svg>
+                <span class="ring-pct">{{.Weekly}}</span>
+              </div>
+              <div class="ring-info">
+                <span class="ring-caption">Mingguan</span>
+              </div>
+            </div>
+          </div>
+          <div class="quota-meta">Umur: {{.Age}}{{if .ResetText}} | Reset: {{.ResetText}}{{end}}</div>
+        </div>
+        {{end}}
+      </div>
+      {{else}}
+      <div class="muted">Belum ada data kuota</div>
+      {{end}}
+    </div>
+
+    {{if .ModelGroups}}
+    <div>
+      <div class="section-label">Model Katalog ({{.TotalModels}})</div>
+      <details class="models-details" {{if le .TotalModels 6}}open{{end}}>
+        <summary>Lihat daftar model per family</summary>
+        {{range .ModelGroups}}
+        <div class="model-group">
+          <div class="model-family-name">{{.Family}}</div>
+          <div class="model-chips">
+            {{range .Models}}
+            <span class="model-chip {{if .Locked}}locked{{else}}available{{end}}">{{.ID}}{{if .Locked}} [terkunci]{{end}}</span>
+            {{end}}
+          </div>
+        </div>
+        {{end}}
+      </details>
+    </div>
+    {{else if .LockedModels}}
+    <div>
+      <div class="section-label">Model Terkunci</div>
+      <div class="role-list">
+        {{range .LockedModels}}
+        <span class="badge q-exhausted">{{.}}</span>
+        {{end}}
+      </div>
+    </div>
+    {{end}}
+
+    <div class="actions-box">
+      <div class="action-row">
+        <form hx-post="/admin/accounts/probe" hx-target="#admin-panel" hx-swap="innerHTML" class="inline-form">
+          <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+          <input type="hidden" name="account_id" value="{{.ID}}">
+          <button type="submit" class="secondary" {{if $.Locked}}disabled{{end}}>Probe</button>
+          <span class="htmx-indicator muted" aria-hidden="true">...</span>
+        </form>
+        {{if eq .State "unprovisioned"}}
+        <form hx-post="/admin/accounts/reprovision" hx-target="#admin-panel" hx-swap="innerHTML" class="inline-form">
+          <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+          <input type="hidden" name="account_id" value="{{.ID}}">
+          <button type="submit" class="secondary" {{if $.Locked}}disabled{{end}}>Ulangi Provisioning</button>
+        </form>
+        {{end}}
+        {{if eq .State "parked"}}
+        <form hx-post="/admin/accounts/unpark" hx-target="#admin-panel" hx-swap="innerHTML" class="inline-form">
+          <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+          <input type="hidden" name="account_id" value="{{.ID}}">
+          <button type="submit" {{if $.Locked}}disabled{{end}}>Unpark</button>
+        </form>
+        {{else if ne .State "tos_blocked"}}
+        <form hx-post="/admin/accounts/park" hx-target="#admin-panel" hx-swap="innerHTML" class="inline-form">
+          <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+          <input type="hidden" name="account_id" value="{{.ID}}">
+          <button type="submit" class="danger" {{if $.Locked}}disabled{{end}}>Park</button>
+        </form>
+        {{end}}
+      </div>
+
+      <form hx-post="/admin/accounts/role" hx-target="#admin-panel" hx-swap="innerHTML" class="role-form">
+        <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+        <input type="hidden" name="account_id" value="{{.ID}}">
+        <div class="chip-group" role="group" aria-label="Family">
+          {{range .RoleOptions}}
+          <span class="chip-option">
+            <input type="radio" id="role-family-{{$acc.ID}}-{{.}}" name="family" value="{{.}}" {{if eq . $acc.DefaultFamily}}checked{{end}}>
+            <label for="role-family-{{$acc.ID}}-{{.}}">{{.}}</label>
+          </span>
+          {{end}}
+        </div>
+        <div class="segmented" role="group" aria-label="Peran">
+          <span class="seg-option">
+            <input type="radio" id="role-choice-{{$acc.ID}}-active" name="role" value="active" {{if eq $acc.DefaultRole "active"}}checked{{end}}>
+            <label for="role-choice-{{$acc.ID}}-active">Active</label>
+          </span>
+          <span class="seg-option">
+            <input type="radio" id="role-choice-{{$acc.ID}}-standby" name="role" value="standby" {{if eq $acc.DefaultRole "standby"}}checked{{end}}>
+            <label for="role-choice-{{$acc.ID}}-standby">Standby</label>
+          </span>
+        </div>
+        <button type="submit" class="secondary" {{if $.Locked}}disabled{{end}}>Set Peran</button>
+      </form>
+    </div>
+  </article>
+  {{end}}
+</div>
+{{else}}
+<div class="card muted">Belum ada akun terdaftar.</div>
+{{end}}
+
+<section class="card">
+  <h3>Log Aktivitas Terbaru</h3>
+  {{if .ActivityEntries}}
+  <ul class="activity-list">
+    {{range .ActivityEntries}}
+    <li class="activity-item">
+      <span class="activity-time">{{if .Time}}{{.Time}}{{else}}-{{end}}</span>
+      <span class="lvl-dot {{.Level}}" aria-hidden="true"></span>
+      <div>
+        {{if .Message}}<span class="activity-msg">{{.Message}}</span>{{end}}
+        {{if .Detail}}<span class="activity-detail">{{.Detail}}</span>{{else if .Raw}}<span class="activity-detail">{{.Raw}}</span>{{end}}
+      </div>
+    </li>
+    {{end}}
+  </ul>
+  {{else if .ActivityLines}}
+  <ul class="activity-list">
+    {{range .ActivityLines}}
+    <li class="activity-item">
+      <span class="activity-time">-</span>
+      <span class="lvl-dot" aria-hidden="true"></span>
+      <span class="activity-detail">{{.}}</span>
+    </li>
+    {{end}}
+  </ul>
+  {{else}}
+  <div class="muted">Belum ada aktivitas tercatat.</div>
+  {{end}}
+</section>
+{{end}}

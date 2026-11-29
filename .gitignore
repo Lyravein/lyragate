@@ -1,0 +1,28 @@
+/lyragate
+/lyragate-[0-9]*
+/bin/
+/dist/
+/state/
+/.state/
+.env
+.env.*
+*.env
+*.env.*
+*.store
+*.store.*
+store.json
+store.json.*
+admin.hash
+admin.hash.*
+*.test
+*.prof
+coverage*
+/test-artifacts/
+/.test-artifacts/
+*.tmp
+
+# Catatan proses lokal (tetap di disk, tidak ikut push)
+docs/LAPORAN-*.md
+
+# Berkas uji lokal
+*_test.go
