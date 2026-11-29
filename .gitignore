@@ -26,3 +26,5 @@ docs/LAPORAN-*.md
 
 # Berkas uji lokal
 *_test.go
+
+docs/*PROMPT*.md
