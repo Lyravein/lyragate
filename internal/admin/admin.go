@@ -67,6 +67,7 @@ type Dependencies struct {
 	RefreshAccount     func(ctx context.Context, accountID string) error
 	ProbeAccount       func(ctx context.Context, accountID string) (stops.UnparkResult, error)
 	ReprovisionAccount func(ctx context.Context, accountID string) (stops.UnparkResult, error)
+	RefreshCatalog     func(ctx context.Context) error
 	LockedModels       func(accountID string) []string
 	HiddenModels       *pipeline.HiddenModelsRegistry
 	SeamlessSwitch     bool
@@ -134,6 +135,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/admin/stops/open-kill", h.withWriteAuth(h.handleOpenKillSwitch))
 	mux.HandleFunc("/admin/stops/test-force", h.withWriteAuth(h.handleTestForceStop))
 	mux.HandleFunc("/admin/breaker/reset", h.withWriteAuth(h.handleResetBreaker))
+	mux.HandleFunc("/admin/catalog/refresh", h.withWriteAuth(h.handleRefreshCatalog))
 	mux.HandleFunc("/admin/models/hide", h.withWriteAuth(h.handleHideModel))
 	mux.HandleFunc("/admin/models/unhide", h.withWriteAuth(h.handleUnhideModel))
 }
@@ -166,7 +168,7 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 	key := "pw:" + clientKey(r)
 	if !h.limiter.Allow(key) {
 		w.WriteHeader(http.StatusTooManyRequests)
-		_ = h.ui.RenderLogin(w, adminui.PageData{Error: "Terlalu banyak percobaan login gagal. Coba lagi nanti."})
+		_ = h.ui.RenderLogin(w, adminui.PageData{Version: h.deps.Version, Error: "Terlalu banyak percobaan login gagal. Coba lagi nanti."})
 		return
 	}
 	if err := r.ParseForm(); err != nil {
@@ -181,7 +183,7 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 		}
 		h.logActivity("admin_login_failed", "error", "remote", clientKey(r), "reason", "invalid_password")
 		w.WriteHeader(http.StatusUnauthorized)
-		_ = h.ui.RenderLogin(w, adminui.PageData{Error: "Kata sandi salah."})
+		_ = h.ui.RenderLogin(w, adminui.PageData{Version: h.deps.Version, Error: "Kata sandi salah."})
 		return
 	}
 	h.limiter.Reset(key)
@@ -340,9 +342,10 @@ func (h *Handler) logActivity(action, outcome string, attrs ...any) {
 }
 
 func (h *Handler) respondPanel(w http.ResponseWriter, r *http.Request, csrf, banner string, isErr bool, status int) {
-	data := h.buildPageData(csrf, banner, isErr)
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	isHX := r.Header.Get("HX-Request") == "true"
+	data := h.buildPageData(csrf, banner, isErr)
+	data.OOBSync = isHX
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if isHX {
 		w.WriteHeader(http.StatusOK)
 		_ = h.ui.RenderPanel(w, data)
@@ -361,6 +364,7 @@ func (h *Handler) buildPageData(csrf, banner string, bannerErr bool) adminui.Pag
 		Locked:         h.deps.Locked,
 		LockError:      h.deps.LockError,
 		Status:         "ok",
+		OAuthReady:     h.OAuthReady(),
 		SeamlessSwitch: h.deps.SeamlessSwitch,
 		CSRFToken:      csrf,
 		Banner:         banner,
@@ -392,7 +396,8 @@ func (h *Handler) buildPageData(csrf, banner string, bannerErr bool) adminui.Pag
 	visGroups, visTotal := projectVisibilityModels(groupedModels, h.deps.HiddenModels)
 	data.VisibilityGroups = visGroups
 	data.VisibilityTotal = visTotal
-	if data.ModelsCount == 0 && len(groupedModels) > 0 {
+	if h.deps.Catalog != nil {
+		data.ModelsCount = 0
 		for _, g := range groupedModels {
 			if h.deps.HiddenModels == nil || !h.deps.HiddenModels.IsHidden(g.ID) {
 				data.ModelsCount++
@@ -1118,6 +1123,21 @@ func (h *Handler) handleResetBreaker(w http.ResponseWriter, r *http.Request, _, 
 	}
 	h.logActivity("admin_reset_breaker", "ok")
 	h.respondPanel(w, r, csrf, "Breaker di-reset.", false, http.StatusOK)
+}
+
+func (h *Handler) handleRefreshCatalog(w http.ResponseWriter, r *http.Request, _, csrf string) {
+	if h.deps.RefreshCatalog == nil {
+		h.logActivity("admin_refresh_catalog", "error", "reason", "unavailable")
+		h.respondPanel(w, r, csrf, "Layanan refresh katalog tidak tersedia.", true, http.StatusServiceUnavailable)
+		return
+	}
+	if err := h.deps.RefreshCatalog(r.Context()); err != nil {
+		h.logActivity("admin_refresh_catalog", "error", "error", err.Error())
+		h.respondPanel(w, r, csrf, "Refresh katalog gagal: "+err.Error(), true, http.StatusBadRequest)
+		return
+	}
+	h.logActivity("admin_refresh_catalog", "ok")
+	h.respondPanel(w, r, csrf, "Katalog model berhasil diperbarui.", false, http.StatusOK)
 }
 
 func (h *Handler) handleHideModel(w http.ResponseWriter, r *http.Request, _, csrf string) {

@@ -127,7 +127,9 @@ func (s *catalogMetadataStore) variantsLookup(catPtr **catalog.Catalog, locked f
 		key := catalog.Normalize(model)
 		if catPtr != nil && *catPtr != nil && (locked == nil || !locked()) {
 			if models := (*catPtr).Snapshot(); len(models) > 0 {
-				return variantsFromCatalogModels(models, key)
+				if vs := variantsFromCatalogModels(models, key); len(vs) > 0 {
+					return vs
+				}
 			}
 		}
 		if s != nil {

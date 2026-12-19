@@ -79,14 +79,65 @@ func normalizeValue(value any) (any, error) {
 
 func normalizeObject(object map[string]any) (any, error) {
 	out := make(map[string]any, len(object))
+	_, hasEnum := object["enum"]
 	for key, value := range object {
 		switch key {
-		case "title", "additionalProperties":
+		case "$schema", "$id", "$defs", "definitions", "title", "additionalProperties",
+			"propertyNames", "default", "examples", "exclusiveMinimum", "exclusiveMaximum",
+			"minLength", "maxLength", "pattern":
 			continue
+		case "const":
+			if !hasEnum {
+				normalized, err := normalizeValue(value)
+				if err != nil {
+					return nil, err
+				}
+				out["enum"] = []any{normalized}
+			}
+			continue
+		case "properties":
+			if props, ok := value.(map[string]any); ok {
+				normalizedProps := make(map[string]any, len(props))
+				for propName, propSchema := range props {
+					normalized, err := normalizeValue(propSchema)
+					if err != nil {
+						return nil, err
+					}
+					normalizedProps[propName] = normalized
+				}
+				out[key] = normalizedProps
+				continue
+			}
+			normalized, err := normalizeValue(value)
+			if err != nil {
+				return nil, err
+			}
+			out[key] = normalized
 		case "type":
-			if list, ok := value.([]any); ok && len(list) == 1 {
-				single, _ := list[0].(string)
-				out[key] = single
+			if list, ok := value.([]any); ok {
+				nullable := false
+				picked := ""
+				for _, entry := range list {
+					s, ok := entry.(string)
+					if !ok {
+						continue
+					}
+					s = strings.TrimSpace(s)
+					if s == "null" {
+						nullable = true
+						continue
+					}
+					if s != "" && picked == "" {
+						picked = s
+					}
+				}
+				if picked == "" {
+					picked = "string"
+				}
+				out[key] = picked
+				if nullable {
+					out["nullable"] = true
+				}
 				continue
 			}
 			out[key] = value
@@ -99,7 +150,7 @@ func normalizeObject(object map[string]any) (any, error) {
 		}
 	}
 	if _, hasItems := out["items"]; !hasItems && out["type"] == "array" {
-		out["items"] = map[string]any{"type": "any"}
+		out["items"] = map[string]any{"type": "string"}
 	}
 	return out, nil
 }

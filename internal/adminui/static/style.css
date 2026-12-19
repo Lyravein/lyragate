@@ -95,6 +95,9 @@ h3 { font-size: 0.96rem; font-weight: 600; }
   border-bottom: 1px solid var(--border);
 }
 .brand { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
+.topbar-status { display: inline-flex; align-items: center; gap: var(--s3); }
+.section-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--s2); margin-bottom: var(--s3); }
+.section-head h3 { margin: 0; }
 .live-dot {
   width: 10px;
   height: 10px;

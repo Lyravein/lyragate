@@ -12,10 +12,9 @@
   <div class="container">
     <header class="topbar">
       <div class="brand">
-        <span class="live-dot {{if ne .Status "ok"}}err{{end}}" aria-hidden="true"></span>
         <h1 style="margin:0;">LyraGate Gateway Admin</h1>
         <span class="version-tag">{{.Version}}</span>
-        <span class="pill {{if eq .Status "ok"}}ok{{else}}active{{end}}">Status: {{.Status}}</span>
+        <span id="topbar-status" class="topbar-status"><span class="live-dot {{if ne .Status "ok"}}err{{end}}" aria-hidden="true"></span><span class="pill {{if eq .Status "ok"}}ok{{else}}active{{end}}">Status: {{.Status}}</span></span>
         {{if .Locked}}<span class="pill warn">Terkunci</span>{{end}}
       </div>
       <form method="post" action="/logout" class="inline-form">
@@ -28,14 +27,14 @@
     <div class="banner warn">Mode Terkunci (Hanya-Baca): {{.LockError}}. Semua aksi tulis dinonaktifkan.</div>
     {{end}}
 
-    <div id="admin-panel">
+    <div id="admin-panel" hx-indicator="#panel-loading">
       {{template "panel" .}}
     </div>
 
     <div class="grid">
       <div class="card">
         <h3>Tambah Akun Manual</h3>
-        <form hx-post="/admin/accounts/manual" hx-target="#admin-panel" hx-swap="innerHTML">
+        <form hx-post="/admin/accounts/manual" hx-target="#admin-panel" hx-swap="innerHTML" hx-indicator="#panel-loading">
           <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
           <div class="field">
             <label for="manual-label" class="sr-only">Label (mis. canary)</label>
@@ -55,12 +54,15 @@
 
       <div class="card">
         <h3>Tambah Akun OAuth</h3>
-        <form hx-post="/admin/oauth/start" hx-target="#oauth-url-box" hx-swap="innerHTML">
+        {{if not .OAuthReady}}
+        <p class="muted" style="margin:0 0 0.55rem;">Onboarding OAuth belum siap. Pasang <code>AG_GATEWAY_OAUTH_CLIENT_ID</code> dan <code>AG_GATEWAY_OAUTH_CLIENT_SECRET</code>.</p>
+        {{end}}
+        <form hx-post="/admin/oauth/start" hx-target="#oauth-url-box" hx-swap="innerHTML" hx-indicator="#panel-loading">
           <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-          <button type="submit" {{if .Locked}}disabled{{end}}>Buat URL Otorisasi</button>
+          <button type="submit" {{if or .Locked (not .OAuthReady)}}disabled{{end}}>Buat URL Otorisasi</button>
         </form>
         <div id="oauth-url-box" class="muted" style="margin:0.55rem 0;"></div>
-        <form hx-post="/admin/oauth/callback" hx-target="#admin-panel" hx-swap="innerHTML">
+        <form hx-post="/admin/oauth/callback" hx-target="#admin-panel" hx-swap="innerHTML" hx-indicator="#panel-loading">
           <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
           <div class="field">
             <label for="oauth-label" class="sr-only">Label opsional (default: email)</label>
@@ -70,7 +72,7 @@
             <label for="oauth-callback" class="sr-only">Tempel URL callback penuh</label>
             <input id="oauth-callback" name="callback" placeholder="Tempel URL callback penuh (http://localhost:.../oauth-callback?code=...&amp;state=...)" required class="w-full">
           </div>
-          <button type="submit" {{if .Locked}}disabled{{end}}>Tukar &amp; Validasi</button>
+          <button type="submit" {{if or .Locked (not .OAuthReady)}}disabled{{end}}>Tukar &amp; Validasi</button>
         </form>
       </div>
     </div>

@@ -301,11 +301,15 @@ func assembleWith(cfg config.Config, output io.Writer, opts assemblyOptions) (*a
 		app.pacing = pacing.NewGate(pacing.Options{})
 		app.dedup = pacing.NewDedupGuard(nil)
 		ref := refresher.New(app.registry, *oauthClient)
+		if opts.clock != nil {
+			ref.SetClock(opts.clock)
+		}
 		app.catalog, err = catalog.Open(
 			newCatalogFetchFunc(app.registry, app.stops, ref, upClient, metaStore, modelLocks, redactor),
 			pipeline.CatalogStore(doc),
 			catalog.WithHealth(app.breaker),
 			catalog.WithMetadata(metaStore),
+			catalog.WithClock(opts.clock),
 		)
 		if err != nil {
 			app.locked = true
@@ -344,14 +348,15 @@ func assembleWith(cfg config.Config, output io.Writer, opts assemblyOptions) (*a
 	}
 
 	app.health = health.NewHandler(health.Dependencies{
-		Version:   buildVersion,
-		Clock:     opts.clock,
-		Locked:    app.locked,
-		LockError: app.lockErr,
-		Registry:  app.registry,
-		Catalog:   app.catalog,
-		Stops:     app.stops,
-		Breaker:   app.breaker,
+		Version:      buildVersion,
+		Clock:        opts.clock,
+		Locked:       app.locked,
+		LockError:    app.lockErr,
+		Registry:     app.registry,
+		Catalog:      app.catalog,
+		Stops:        app.stops,
+		Breaker:      app.breaker,
+		HiddenModels: func(id string) bool { return hiddenModels.IsHidden(id) },
 		QuotaFamilies: func(accountID string) map[string]quota.FamilyView {
 			if quotaPool == nil {
 				return nil
@@ -379,6 +384,7 @@ func assembleWith(cfg config.Config, output io.Writer, opts assemblyOptions) (*a
 		AdminHashPath:      hashPath,
 		ActivityLogPath:    cfg.ActivityLogPath,
 		ListenPort:         port,
+		Clock:              opts.clock,
 		Logger:             app.log,
 		Activity:           activityLog,
 		Registry:           app.registry,
@@ -393,6 +399,26 @@ func assembleWith(cfg config.Config, output io.Writer, opts assemblyOptions) (*a
 		RefreshAccount:     refreshAccountFn,
 		ProbeAccount:       probeAccountFn,
 		ReprovisionAccount: reprovisionAccountFn,
+		RefreshCatalog: func(ctx context.Context) error {
+			if app.locked || app.catalog == nil {
+				return store.ErrLocked
+			}
+			accID := activeCatalogAccountID(app.registry)
+			if app.stops != nil {
+				if err := app.stops.CheckControl(accID); err != nil {
+					return err
+				}
+			}
+			if app.pacing != nil && accID != "" {
+				rel, err := app.pacing.AcquireControl(ctx, accID)
+				if err != nil {
+					return err
+				}
+				defer rel()
+			}
+			_, err := app.catalog.List(true)
+			return err
+		},
 		LockedModels: func(accountID string) []string {
 			return modelLocks.LockedModels(accountID)
 		},

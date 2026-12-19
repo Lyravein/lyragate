@@ -1,4 +1,5 @@
 {{define "panel"}}
+{{if .OOBSync}}<span id="topbar-status" class="topbar-status" hx-swap-oob="true"><span class="live-dot {{if ne .Status "ok"}}err{{end}}" aria-hidden="true"></span><span class="pill {{if eq .Status "ok"}}ok{{else}}active{{end}}">Status: {{.Status}}</span></span>{{end}}
 <div id="panel-loading" class="htmx-indicator panel-shimmer" aria-hidden="true"></div>
 {{if .Banner}}
 <div class="banner {{if .BannerError}}err{{else}}ok{{end}}">{{.Banner}}</div>
@@ -116,6 +117,14 @@
       <div class="role-list">
         {{range .Roles}}
         <span class="role-chip {{.Role}}">{{.Family}}: {{.Role}}</span>
+        {{if and (eq $acc.State "healthy") (eq .Role "standby")}}
+        <form hx-post="/admin/accounts/switch" hx-target="#admin-panel" hx-swap="innerHTML" class="inline-form">
+          <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+          <input type="hidden" name="account_id" value="{{$acc.ID}}">
+          <input type="hidden" name="family" value="{{.Family}}">
+          <button type="submit" class="mini-btn secondary" {{if $.Locked}}disabled{{end}}>Switch</button>
+        </form>
+        {{end}}
         {{end}}
       </div>
       {{else}}
@@ -263,7 +272,13 @@
 {{end}}
 
 <section class="card">
-  <h3>Visibilitas Model (/v1/models)</h3>
+  <div class="section-head">
+    <h3>Visibilitas Model (/v1/models)</h3>
+    <form hx-post="/admin/catalog/refresh" hx-target="#admin-panel" hx-swap="innerHTML" class="inline-form">
+      <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+      <button type="submit" class="secondary mini-btn" {{if $.Locked}}disabled{{end}}>Refresh Katalog</button>
+    </form>
+  </div>
   <p class="muted visibility-desc">Model yang disembunyikan tidak tampil di daftar <code>/v1/models</code>, tetapi tetap bisa dipanggil langsung lewat API. Mendukung ID persis atau pola glob (contoh: <code>gemini-2.5-*</code>, <code>tab_*</code>).</p>
   <form hx-post="/admin/models/hide" hx-target="#admin-panel" hx-swap="innerHTML" class="visibility-form">
     <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">

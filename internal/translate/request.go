@@ -375,10 +375,27 @@ func (r *Request) SetThinking(config thinking.Config) error {
 	if config.Budget > 0 {
 		tc["thinkingBudget"] = config.Budget
 	} else if isGeminiModel(r.targetModel()) {
-		tc["thinkingLevel"] = strings.ToUpper(strings.TrimSpace(config.Level))
+		if level := geminiThinkingLevel(config.Level); level != "" {
+			tc["thinkingLevel"] = level
+		}
 	}
 	upstream["thinkingConfig"] = tc
 	return nil
+}
+
+func geminiThinkingLevel(level string) string {
+	switch strings.ToLower(strings.TrimSpace(level)) {
+	case "minimal":
+		return "MINIMAL"
+	case "low":
+		return "LOW"
+	case "medium":
+		return "MEDIUM"
+	case "high", "xhigh":
+		return "HIGH"
+	default:
+		return ""
+	}
 }
 
 func (r *Request) targetModel() string {

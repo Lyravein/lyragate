@@ -12,6 +12,7 @@ import (
 	"lyragate/internal/config"
 	"lyragate/internal/quota"
 	"lyragate/internal/stops"
+	"lyragate/internal/variants"
 )
 
 // AccountSummary counts accounts by state without exposing credentials or URLs.
@@ -81,6 +82,7 @@ type Dependencies struct {
 	Stops         *stops.Controller
 	Breaker       *breaker.Controller
 	QuotaFamilies func(accountID string) map[string]quota.FamilyView
+	HiddenModels  func(id string) bool
 }
 
 // Handler serves GET /health.
@@ -126,7 +128,12 @@ func (h *Handler) Build() Status {
 	}
 
 	if h.deps.Catalog != nil {
-		st.Models = len(h.deps.Catalog.Snapshot())
+		for _, g := range variants.GroupCatalogModels(h.deps.Catalog.Snapshot()) {
+			if h.deps.HiddenModels != nil && h.deps.HiddenModels(g.ID) {
+				continue
+			}
+			st.Models++
+		}
 	}
 
 	if h.deps.Breaker != nil {

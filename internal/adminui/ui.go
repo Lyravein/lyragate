@@ -90,6 +90,8 @@ type PageData struct {
 	Locked           bool
 	LockError        string
 	Status           string
+	OOBSync          bool
+	OAuthReady       bool
 	ModelsCount      int
 	TotalAccounts    int
 	HealthyAccounts  int

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"lyragate/internal/accounts"
@@ -48,7 +49,8 @@ type loadResponse struct {
 		ID string `json:"id"`
 	} `json:"currentTier"`
 	AllowedTiers []struct {
-		ID string `json:"id"`
+		ID        string `json:"id"`
+		IsDefault bool   `json:"isDefault"`
 	} `json:"allowedTiers"`
 }
 type operation struct {
@@ -124,9 +126,43 @@ func (v *Validator) Validate(ctx context.Context, accessToken string) (Result, e
 	if project != "" {
 		return Result{OK: true, ProjectID: project, Tier: tier}, nil
 	}
-	project, err = v.onboard(ctx, accessToken, loaded, tier)
+	project, selectedTier, done, err := v.onboard(ctx, accessToken, loaded, tier)
 	if err != nil {
 		return Result{}, err
+	}
+	if tier == "" && selectedTier != "" {
+		tier = selectedTier
+	}
+	if done && project == "" {
+		follow, ferr := v.Call(ctx, loadPath, accessToken, upstream.ValidateLoadBody())
+		var mapped error
+		switch {
+		case ferr != nil:
+			mapped = mapError(ferr)
+		case follow.Status < 200 || follow.Status >= 300:
+			mapped = statusError(follow.Status, follow.Body)
+		default:
+			if classified := accounts.Classify(follow.Status, follow.Body, nil, true); classified != nil {
+				mapped = mapError(classified)
+			}
+		}
+		if errors.Is(mapped, ErrTOSViolation) || errors.Is(mapped, ErrValidationRequired) || errors.Is(mapped, ErrInvalidGrant) {
+			return Result{}, mapped
+		}
+		if mapped == nil {
+			var refreshed loadResponse
+			if json.Unmarshal(follow.Body, &refreshed) == nil {
+				if p := projectID(refreshed.Project); p != "" {
+					project = p
+				}
+				if refreshed.CurrentTier.ID != "" {
+					tier = refreshed.CurrentTier.ID
+				}
+				if refreshed.PaidTier.ID != "" {
+					tier = refreshed.PaidTier.ID
+				}
+			}
+		}
 	}
 	result := Result{OK: true, ProjectID: project, Tier: tier}
 	if project == "" {
@@ -135,11 +171,26 @@ func (v *Validator) Validate(ctx context.Context, accessToken string) (Result, e
 	return result, nil
 }
 
-func (v *Validator) onboard(ctx context.Context, token string, loaded loadResponse, tier string) (string, error) {
-	if len(loaded.AllowedTiers) > 0 && loaded.AllowedTiers[0].ID != "" {
-		tier = loaded.AllowedTiers[0].ID
+func selectOnboardTier(loaded loadResponse, fallback string) string {
+	for _, t := range loaded.AllowedTiers {
+		if t.IsDefault && strings.TrimSpace(t.ID) != "" {
+			return strings.TrimSpace(t.ID)
+		}
 	}
-	body := map[string]any{"tierId": tier, "metadata": upstream.ValidateLoadBody()["metadata"]}
+	if fb := strings.TrimSpace(fallback); fb != "" {
+		return fb
+	}
+	for _, t := range loaded.AllowedTiers {
+		if id := strings.TrimSpace(t.ID); id != "" {
+			return id
+		}
+	}
+	return "free-tier"
+}
+
+func (v *Validator) onboard(ctx context.Context, token string, loaded loadResponse, tier string) (string, string, bool, error) {
+	selectedTier := selectOnboardTier(loaded, tier)
+	body := map[string]any{"tierId": selectedTier, "metadata": upstream.ValidateLoadBody()["metadata"]}
 	max := v.Polls
 	if max <= 0 {
 		max = config.OnboardMaxPolls
@@ -164,25 +215,25 @@ func (v *Validator) onboard(ctx context.Context, token string, loaded loadRespon
 	for i := 0; i < max; i++ {
 		resp, err := v.Call(ctx, onboardPath, token, body)
 		if err != nil {
-			return "", mapError(err)
+			return "", selectedTier, false, mapError(err)
 		}
 		if resp.Status < 200 || resp.Status >= 300 {
-			return "", statusError(resp.Status, resp.Body)
+			return "", selectedTier, false, statusError(resp.Status, resp.Body)
 		}
 		var op operation
 		if json.Unmarshal(resp.Body, &op) != nil {
-			return "", accounts.ErrInvalidSnapshot
+			return "", selectedTier, false, accounts.ErrInvalidSnapshot
 		}
 		if op.Done {
-			return projectID(op.Response.Project), nil
+			return projectID(op.Response.Project), selectedTier, true, nil
 		}
 		if i+1 < max {
 			if err := sleep(ctx, interval); err != nil {
-				return "", errors.New("validate: onboarding interrupted")
+				return "", selectedTier, false, errors.New("validate: onboarding interrupted")
 			}
 		}
 	}
-	return "", nil
+	return "", selectedTier, false, nil
 }
 
 func projectID(raw json.RawMessage) string {
