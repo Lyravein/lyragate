@@ -173,7 +173,7 @@ func variantsFromCatalogModels(models []catalog.Model, baseKey string) []variant
 			return out
 		}
 	}
-	for _, lvl := range []string{"minimal", "low", "medium", "high"} {
+	for _, lvl := range thinking.CanonicalLevels {
 		if suffixed, ok := present[baseKey+"-"+lvl]; ok {
 			out = append(out, variants.Variant{ID: suffixed, Level: variants.Level(lvl)})
 		}

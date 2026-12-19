@@ -18,7 +18,18 @@ const (
 	LevelLow     Level = "low"
 	LevelMedium  Level = "medium"
 	LevelHigh    Level = "high"
+	LevelXHigh   Level = "xhigh"
 )
+
+// defaultFallbackOrder is checked when neither reasoning_effort nor a model-id
+// suffix selects a level and the model does not advertise DefaultLevel.
+var defaultFallbackOrder = []Level{
+	LevelMedium,
+	LevelHigh,
+	LevelLow,
+	LevelXHigh,
+	LevelMinimal,
+}
 
 // DefaultLevel wins when neither the body nor a model-id suffix asks for one.
 const DefaultLevel = LevelMedium
@@ -131,7 +142,7 @@ func (r Resolver) variant(model string, level Level) (Variant, bool) {
 // silent downgrade. A model with no advertised variants resolves to itself with
 // thinking disabled and the default level.
 func (r Resolver) Resolve(requested, effort string) (Resolve, error) {
-	base, suffix := split(requested)
+	base, suffix := SplitLevel(requested)
 	out := Resolve{Level: DefaultLevel, Source: SourceDefault}
 	effort = strings.TrimSpace(effort)
 	switch {
@@ -142,6 +153,15 @@ func (r Resolver) Resolve(requested, effort string) (Resolve, error) {
 		out.Level, out.Source = Level(effort), SourceReasoningEffort
 	case suffix != "" && r.supported(base, Level(suffix)):
 		out.Level, out.Source = Level(suffix), SourceModelIDSuffix
+	default:
+		if _, ok := r.variant(base, out.Level); !ok {
+			for _, candidate := range defaultFallbackOrder {
+				if _, ok := r.variant(base, candidate); ok {
+					out.Level = candidate
+					break
+				}
+			}
+		}
 	}
 	if v, ok := r.variant(base, out.Level); ok {
 		out.UpstreamModel = v.ID
@@ -156,12 +176,13 @@ func (r Resolver) Resolve(requested, effort string) (Resolve, error) {
 	return out, nil
 }
 
-// split separates a known level suffix from a client model id.
-func split(model string) (string, string) {
+// SplitLevel separates a known level suffix (case-insensitive) from a model id.
+// If the model id has no recognized level suffix, it returns (model, "").
+func SplitLevel(model string) (string, string) {
 	if i := strings.LastIndexByte(model, '-'); i > 0 {
-		switch tail := Level(model[i+1:]); tail {
-		case LevelMinimal, LevelLow, LevelMedium, LevelHigh:
-			return model[:i], model[i+1:]
+		tail := strings.ToLower(model[i+1:])
+		if thinking.LevelRank(tail) >= 0 {
+			return model[:i], tail
 		}
 	}
 	return model, ""

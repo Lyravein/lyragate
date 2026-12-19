@@ -18,6 +18,7 @@ import (
 	"lyragate/internal/pacing"
 	"lyragate/internal/pipeline"
 	"lyragate/internal/stops"
+	"lyragate/internal/variants"
 )
 
 // Dependencies wires routes to pipeline, catalog, stops, pacing, and health.
@@ -28,7 +29,8 @@ type Dependencies struct {
 	Orchestrator *pipeline.Orchestrator
 	Stops        *stops.Controller
 	Pacing       *pacing.Gate
-	ActiveID     func() string // active account id for control-plane pacing on lazy catalog fetch
+	ActiveID     func() string        // active account id for control-plane pacing on lazy catalog fetch
+	HiddenModels func(id string) bool // optional visibility filter applied only to /v1/models
 }
 
 // Register attaches /health, /v1/models, and /v1/chat/completions to mux.
@@ -82,8 +84,12 @@ func handleModels(w http.ResponseWriter, r *http.Request, deps Dependencies) {
 		models = deps.Catalog.Snapshot()
 	}
 
-	items := make([]map[string]any, 0, len(models))
-	for _, m := range models {
+	grouped := variants.GroupCatalogModels(models)
+	items := make([]map[string]any, 0, len(grouped))
+	for _, m := range grouped {
+		if deps.HiddenModels != nil && deps.HiddenModels(m.ID) {
+			continue
+		}
 		item := map[string]any{
 			"id":       m.ID,
 			"object":   "model",
@@ -95,8 +101,8 @@ func handleModels(w http.ResponseWriter, r *http.Request, deps Dependencies) {
 		if m.OutputTokens > 0 {
 			item["max_output_tokens"] = m.OutputTokens
 		}
-		if len(m.Thinking) > 0 {
-			item["thinking_levels"] = m.Thinking
+		if len(m.ThinkingLevels) > 0 {
+			item["thinking_levels"] = m.ThinkingLevels
 		}
 		items = append(items, item)
 	}

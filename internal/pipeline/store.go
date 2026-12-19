@@ -234,3 +234,39 @@ func (s modelLockStore) Load() (ModelLockSnapshot, error) {
 func (s modelLockStore) Save(snap ModelLockSnapshot) error {
 	return s.doc.write(ModelLockSection, snap)
 }
+
+// HiddenModelsSection is the persisted /v1/models visibility filter section.
+const HiddenModelsSection = "hidden_models"
+
+// HiddenModelsSnapshot persists exact model IDs or glob patterns hidden from
+// /v1/models.
+type HiddenModelsSnapshot struct {
+	Patterns []string `json:"patterns,omitempty"`
+}
+
+// HiddenModelsPersist loads and saves hidden model patterns.
+type HiddenModelsPersist interface {
+	Load() (HiddenModelsSnapshot, error)
+	Save(HiddenModelsSnapshot) error
+}
+
+// HiddenModelsStore adapts Document to HiddenModelsPersist.
+func HiddenModelsStore(doc Document) HiddenModelsPersist { return hiddenModelsStore{doc} }
+
+type hiddenModelsStore struct{ doc Document }
+
+func (s hiddenModelsStore) Load() (HiddenModelsSnapshot, error) {
+	raw, err := s.doc.read(HiddenModelsSection)
+	if err != nil || len(raw) == 0 {
+		return HiddenModelsSnapshot{}, err
+	}
+	var snap HiddenModelsSnapshot
+	if json.Unmarshal(raw, &snap) != nil {
+		return HiddenModelsSnapshot{}, errDocument
+	}
+	return snap, nil
+}
+
+func (s hiddenModelsStore) Save(snap HiddenModelsSnapshot) error {
+	return s.doc.write(HiddenModelsSection, snap)
+}

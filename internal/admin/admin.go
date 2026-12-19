@@ -27,6 +27,7 @@ import (
 	"lyragate/internal/pipeline"
 	"lyragate/internal/stops"
 	"lyragate/internal/validate"
+	"lyragate/internal/variants"
 )
 
 const (
@@ -67,6 +68,7 @@ type Dependencies struct {
 	ProbeAccount       func(ctx context.Context, accountID string) (stops.UnparkResult, error)
 	ReprovisionAccount func(ctx context.Context, accountID string) (stops.UnparkResult, error)
 	LockedModels       func(accountID string) []string
+	HiddenModels       *pipeline.HiddenModelsRegistry
 	SeamlessSwitch     bool
 }
 
@@ -132,6 +134,8 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/admin/stops/open-kill", h.withWriteAuth(h.handleOpenKillSwitch))
 	mux.HandleFunc("/admin/stops/test-force", h.withWriteAuth(h.handleTestForceStop))
 	mux.HandleFunc("/admin/breaker/reset", h.withWriteAuth(h.handleResetBreaker))
+	mux.HandleFunc("/admin/models/hide", h.withWriteAuth(h.handleHideModel))
+	mux.HandleFunc("/admin/models/unhide", h.withWriteAuth(h.handleUnhideModel))
 }
 
 func (h *Handler) handleRoot(w http.ResponseWriter, r *http.Request) {
@@ -380,8 +384,19 @@ func (h *Handler) buildPageData(csrf, banner string, bannerErr bool) adminui.Pag
 	var catModels []catalog.Model
 	if h.deps.Catalog != nil {
 		catModels = h.deps.Catalog.Snapshot()
-		if data.ModelsCount == 0 {
-			data.ModelsCount = len(catModels)
+	}
+	groupedModels := variants.GroupCatalogModels(catModels)
+	if h.deps.HiddenModels != nil {
+		data.HiddenPatterns = h.deps.HiddenModels.Patterns()
+	}
+	visGroups, visTotal := projectVisibilityModels(groupedModels, h.deps.HiddenModels)
+	data.VisibilityGroups = visGroups
+	data.VisibilityTotal = visTotal
+	if data.ModelsCount == 0 && len(groupedModels) > 0 {
+		for _, g := range groupedModels {
+			if h.deps.HiddenModels == nil || !h.deps.HiddenModels.IsHidden(g.ID) {
+				data.ModelsCount++
+			}
 		}
 	}
 	if h.deps.Registry != nil {
@@ -398,7 +413,7 @@ func (h *Handler) buildPageData(csrf, banner string, bannerErr bool) adminui.Pag
 			if h.deps.LockedModels != nil {
 				locked = h.deps.LockedModels(a.ID())
 			}
-			modelGroups, totalModels := projectAccountModels(catModels, locked)
+			modelGroups, totalModels := projectAccountModels(groupedModels, locked, h.deps.HiddenModels)
 			av := adminui.AccountView{
 				ID:            a.ID(),
 				Label:         a.Label(),
@@ -466,8 +481,8 @@ func projectRoleControls(roles map[string]accounts.Role) (options []string, defF
 	return options, "gemini", string(accounts.Active)
 }
 
-func projectAccountModels(catModels []catalog.Model, locked []string) ([]adminui.FamilyModelsView, int) {
-	if len(catModels) == 0 {
+func projectAccountModels(grouped []variants.GroupedModel, locked []string, hidden *pipeline.HiddenModelsRegistry) ([]adminui.FamilyModelsView, int) {
+	if len(grouped) == 0 {
 		return nil, 0
 	}
 	lockedSet := make(map[string]bool, len(locked))
@@ -476,30 +491,61 @@ func projectAccountModels(catModels []catalog.Model, locked []string) ([]adminui
 			lockedSet[norm] = true
 		}
 	}
-	baseSet := make(map[string]struct{}, len(catModels))
-	for _, m := range catModels {
-		id := strings.TrimSpace(m.ID)
-		if id == "" {
-			continue
+	byFamily := make(map[string][]adminui.ModelChipView)
+	for _, g := range grouped {
+		fam := pipeline.FamilyOf(g.ID)
+		isLocked := lockedSet[g.ID]
+		if !isLocked && len(g.MemberIDs) > 0 {
+			allLocked := true
+			for _, m := range g.MemberIDs {
+				if !lockedSet[m] {
+					allLocked = false
+					break
+				}
+			}
+			isLocked = allLocked
 		}
-		if strings.HasSuffix(strings.ToLower(id), "-disabled") {
-			id = id[:len(id)-len("-disabled")]
+		var hiddenBy string
+		var isHidden bool
+		if hidden != nil {
+			hiddenBy, isHidden = hidden.MatchPattern(g.ID)
 		}
-		if norm := catalog.Normalize(id); norm != "" {
-			baseSet[norm] = struct{}{}
-		}
+		byFamily[fam] = append(byFamily[fam], adminui.ModelChipView{
+			ID:        g.ID,
+			Levels:    g.ThinkingLevels,
+			LevelText: strings.Join(g.ThinkingLevels, "/"),
+			Locked:    isLocked,
+			Hidden:    isHidden,
+			HiddenBy:  hiddenBy,
+		})
 	}
-	if len(baseSet) == 0 {
+	return sortFamilyModelGroups(byFamily)
+}
+
+func projectVisibilityModels(grouped []variants.GroupedModel, hidden *pipeline.HiddenModelsRegistry) ([]adminui.FamilyModelsView, int) {
+	if len(grouped) == 0 {
 		return nil, 0
 	}
 	byFamily := make(map[string][]adminui.ModelChipView)
-	for base := range baseSet {
-		fam := pipeline.FamilyOf(base)
+	for _, g := range grouped {
+		fam := pipeline.FamilyOf(g.ID)
+		var hiddenBy string
+		var isHidden bool
+		if hidden != nil {
+			hiddenBy, isHidden = hidden.MatchPattern(g.ID)
+		}
 		byFamily[fam] = append(byFamily[fam], adminui.ModelChipView{
-			ID:     base,
-			Locked: lockedSet[base],
+			ID:        g.ID,
+			Levels:    g.ThinkingLevels,
+			LevelText: strings.Join(g.ThinkingLevels, "/"),
+			Hidden:    isHidden,
+			HiddenBy:  hiddenBy,
 		})
 	}
+	return sortFamilyModelGroups(byFamily)
+}
+
+func sortFamilyModelGroups(byFamily map[string][]adminui.ModelChipView) ([]adminui.FamilyModelsView, int) {
 	families := make([]string, 0, len(byFamily))
 	for fam := range byFamily {
 		families = append(families, fam)
@@ -1072,6 +1118,38 @@ func (h *Handler) handleResetBreaker(w http.ResponseWriter, r *http.Request, _, 
 	}
 	h.logActivity("admin_reset_breaker", "ok")
 	h.respondPanel(w, r, csrf, "Breaker di-reset.", false, http.StatusOK)
+}
+
+func (h *Handler) handleHideModel(w http.ResponseWriter, r *http.Request, _, csrf string) {
+	if h.deps.HiddenModels == nil {
+		h.logActivity("model_visibility_updated", "error", "action", "hide", "reason", "unavailable")
+		h.respondPanel(w, r, csrf, "Pengaturan visibilitas model tidak tersedia.", true, http.StatusServiceUnavailable)
+		return
+	}
+	pattern := strings.TrimSpace(r.FormValue("pattern"))
+	if err := h.deps.HiddenModels.Add(pattern); err != nil {
+		h.logActivity("model_visibility_updated", "error", "action", "hide", "pattern", pattern, "error", err.Error())
+		h.respondPanel(w, r, csrf, "Pola model tidak valid: "+err.Error(), true, http.StatusBadRequest)
+		return
+	}
+	h.logActivity("model_visibility_updated", "ok", "action", "hide", "pattern", strings.ToLower(pattern))
+	h.respondPanel(w, r, csrf, "Model/pola disembunyikan dari /v1/models: "+strings.ToLower(pattern), false, http.StatusOK)
+}
+
+func (h *Handler) handleUnhideModel(w http.ResponseWriter, r *http.Request, _, csrf string) {
+	if h.deps.HiddenModels == nil {
+		h.logActivity("model_visibility_updated", "error", "action", "unhide", "reason", "unavailable")
+		h.respondPanel(w, r, csrf, "Pengaturan visibilitas model tidak tersedia.", true, http.StatusServiceUnavailable)
+		return
+	}
+	pattern := strings.TrimSpace(r.FormValue("pattern"))
+	if err := h.deps.HiddenModels.Remove(pattern); err != nil {
+		h.logActivity("model_visibility_updated", "error", "action", "unhide", "pattern", pattern, "error", err.Error())
+		h.respondPanel(w, r, csrf, "Pola model tidak valid: "+err.Error(), true, http.StatusBadRequest)
+		return
+	}
+	h.logActivity("model_visibility_updated", "ok", "action", "unhide", "pattern", strings.ToLower(pattern))
+	h.respondPanel(w, r, csrf, "Model/pola ditampilkan kembali di /v1/models: "+strings.ToLower(pattern), false, http.StatusOK)
 }
 
 func templateHTMLEscape(s string) string {

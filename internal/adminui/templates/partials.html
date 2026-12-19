@@ -183,7 +183,7 @@
           <div class="model-family-name">{{.Family}}</div>
           <div class="model-chips">
             {{range .Models}}
-            <span class="model-chip {{if .Locked}}locked{{else}}available{{end}}">{{.ID}}{{if .Locked}} [terkunci]{{end}}</span>
+            <span class="model-chip {{if .Locked}}locked{{else if .Hidden}}hidden-model{{else}}available{{end}}">{{.ID}}{{if .LevelText}} <span class="chip-levels">[{{.LevelText}}]</span>{{end}}{{if .Locked}} [terkunci]{{else if .Hidden}} [tersembunyi]{{end}}</span>
             {{end}}
           </div>
         </div>
@@ -261,6 +261,63 @@
 {{else}}
 <div class="card muted">Belum ada akun terdaftar.</div>
 {{end}}
+
+<section class="card">
+  <h3>Visibilitas Model (/v1/models)</h3>
+  <p class="muted visibility-desc">Model yang disembunyikan tidak tampil di daftar <code>/v1/models</code>, tetapi tetap bisa dipanggil langsung lewat API. Mendukung ID persis atau pola glob (contoh: <code>gemini-2.5-*</code>, <code>tab_*</code>).</p>
+  <form hx-post="/admin/models/hide" hx-target="#admin-panel" hx-swap="innerHTML" class="visibility-form">
+    <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+    <label for="hidden-model-pattern" class="sr-only">Pola model tersembunyi</label>
+    <input id="hidden-model-pattern" type="text" name="pattern" placeholder="mis. gemini-2.5-* atau tab_*" required {{if $.Locked}}disabled{{end}}>
+    <button type="submit" class="secondary" {{if $.Locked}}disabled{{end}}>Sembunyikan</button>
+    <span class="htmx-indicator muted" aria-hidden="true">...</span>
+  </form>
+  {{if .HiddenPatterns}}
+  <div class="hidden-patterns" aria-label="Pola tersembunyi aktif">
+    {{range .HiddenPatterns}}
+    <form hx-post="/admin/models/unhide" hx-target="#admin-panel" hx-swap="innerHTML" class="inline-form">
+      <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+      <input type="hidden" name="pattern" value="{{.}}">
+      <button type="submit" class="pattern-pill" {{if $.Locked}}disabled{{end}}>{{.}} &times;</button>
+    </form>
+    {{end}}
+  </div>
+  {{end}}
+  {{if .VisibilityGroups}}
+  <details class="models-details" {{if le .VisibilityTotal 8}}open{{end}}>
+    <summary>Atur per model dasar ({{.VisibilityTotal}})</summary>
+    {{range .VisibilityGroups}}
+    <div class="model-group">
+      <div class="model-family-name">{{.Family}}</div>
+      <div class="visibility-list">
+        {{range .Models}}
+        <div class="visibility-item {{if .Hidden}}is-hidden{{end}}">
+          <span class="visibility-id">{{.ID}}{{if .LevelText}} <span class="chip-levels">[{{.LevelText}}]</span>{{end}}</span>
+          {{if .Hidden}}
+            {{if eq .HiddenBy .ID}}
+            <form hx-post="/admin/models/unhide" hx-target="#admin-panel" hx-swap="innerHTML" class="inline-form">
+              <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+              <input type="hidden" name="pattern" value="{{.ID}}">
+              <button type="submit" class="mini-btn" {{if $.Locked}}disabled{{end}}>Tampilkan</button>
+            </form>
+            {{else}}
+            <span class="badge q-cooling">pola: {{.HiddenBy}}</span>
+            {{end}}
+          {{else}}
+          <form hx-post="/admin/models/hide" hx-target="#admin-panel" hx-swap="innerHTML" class="inline-form">
+            <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+            <input type="hidden" name="pattern" value="{{.ID}}">
+            <button type="submit" class="mini-btn secondary" {{if $.Locked}}disabled{{end}}>Sembunyikan</button>
+          </form>
+          {{end}}
+        </div>
+        {{end}}
+      </div>
+    </div>
+    {{end}}
+  </details>
+  {{end}}
+</section>
 
 <section class="card">
   <h3>Log Aktivitas Terbaru</h3>

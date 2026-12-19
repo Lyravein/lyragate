@@ -241,6 +241,7 @@ func assembleWith(cfg config.Config, output io.Writer, opts assemblyOptions) (*a
 
 	metaStore := newCatalogMetadataStore()
 	var modelLocks *pipeline.ModelLockRegistry
+	var hiddenModels *pipeline.HiddenModelsRegistry
 	var quotaPool *accountQuotaPool
 	var refreshAccountFn func(context.Context, string) error
 	var probeAccountFn func(context.Context, string) (stops.UnparkResult, error)
@@ -286,6 +287,14 @@ func assembleWith(cfg config.Config, output io.Writer, opts assemblyOptions) (*a
 			app.locked = true
 			app.lockErr = "model locks initialization failed: " + err.Error()
 			app.log.Error("model locks initialization failed", "error", err)
+		}
+	}
+	if !app.locked {
+		hiddenModels, err = pipeline.NewHiddenModelsRegistry(pipeline.HiddenModelsStore(doc))
+		if err != nil {
+			app.locked = true
+			app.lockErr = "hidden models initialization failed: " + err.Error()
+			app.log.Error("hidden models initialization failed", "error", err)
 		}
 	}
 	if !app.locked {
@@ -387,6 +396,7 @@ func assembleWith(cfg config.Config, output io.Writer, opts assemblyOptions) (*a
 		LockedModels: func(accountID string) []string {
 			return modelLocks.LockedModels(accountID)
 		},
+		HiddenModels:   hiddenModels,
 		SeamlessSwitch: cfg.SeamlessSwitch,
 	})
 	if err != nil {
@@ -406,6 +416,7 @@ func assembleWith(cfg config.Config, output io.Writer, opts assemblyOptions) (*a
 		Stops:        app.stops,
 		Pacing:       app.pacing,
 		ActiveID:     func() string { return activeCatalogAccountID(app.registry) },
+		HiddenModels: func(id string) bool { return hiddenModels.IsHidden(id) },
 	})
 	app.admin.Register(mux)
 

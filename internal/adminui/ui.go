@@ -18,10 +18,15 @@ type RoleView struct {
 	Role   string
 }
 
-// ModelChipView is one normalized base model shown inside an account card.
+// ModelChipView is one normalized base model shown inside an account card or
+// the global /v1/models visibility section.
 type ModelChipView struct {
-	ID     string
-	Locked bool
+	ID        string
+	Levels    []string
+	LevelText string
+	Locked    bool
+	Hidden    bool
+	HiddenBy  string
 }
 
 // FamilyModelsView groups normalized catalog base models under one family.
@@ -81,27 +86,30 @@ type AccountView struct {
 
 // PageData holds all template fields for login, dashboard, and HTMX partials.
 type PageData struct {
-	Version         string
-	Locked          bool
-	LockError       string
-	Status          string
-	ModelsCount     int
-	TotalAccounts   int
-	HealthyAccounts int
-	SeamlessSwitch  bool
-	KillSwitch      bool
-	KillReason      string
-	GlobalPause     bool
-	PauseReason     string
-	BreakerTripped  bool
-	BreakerLayer    string
-	CSRFToken       string
-	Banner          string
-	BannerError     bool
-	Error           string
-	Accounts        []AccountView
-	ActivityLines   []string
-	ActivityEntries []ActivityEntryView
+	Version          string
+	Locked           bool
+	LockError        string
+	Status           string
+	ModelsCount      int
+	TotalAccounts    int
+	HealthyAccounts  int
+	SeamlessSwitch   bool
+	KillSwitch       bool
+	KillReason       string
+	GlobalPause      bool
+	PauseReason      string
+	BreakerTripped   bool
+	BreakerLayer     string
+	CSRFToken        string
+	Banner           string
+	BannerError      bool
+	Error            string
+	Accounts         []AccountView
+	HiddenPatterns   []string
+	VisibilityGroups []FamilyModelsView
+	VisibilityTotal  int
+	ActivityLines    []string
+	ActivityEntries  []ActivityEntryView
 }
 
 // Renderer renders embedded admin HTML templates and serves static assets.

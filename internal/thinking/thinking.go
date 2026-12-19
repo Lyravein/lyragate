@@ -13,14 +13,29 @@ type Config struct {
 	Budget  int    `json:"budget,omitempty"`
 }
 
+// CanonicalLevels lists all recognized thinking levels in ascending display
+// order.
+var CanonicalLevels = []string{"minimal", "low", "medium", "high", "xhigh"}
+
+// LevelRank returns the canonical sort rank for a normalized level, or -1 if
+// the level is unknown.
+func LevelRank(level string) int {
+	normalized := strings.ToLower(strings.TrimSpace(level))
+	for i, l := range CanonicalLevels {
+		if l == normalized {
+			return i
+		}
+	}
+	return -1
+}
+
 // Levels returns the declared thinking levels the gateway names, in upstream
 // order. An unknown suffix never becomes a level.
 func Levels(declared []string) []string {
 	var out []string
 	for _, level := range declared {
 		normalized := strings.ToLower(strings.TrimSpace(level))
-		switch normalized {
-		case "minimal", "low", "medium", "high":
+		if LevelRank(normalized) >= 0 {
 			out = append(out, normalized)
 		}
 	}
